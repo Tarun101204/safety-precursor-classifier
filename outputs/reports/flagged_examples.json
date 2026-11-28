@@ -1,0 +1,131 @@
+[
+  {
+    "example_id": 1,
+    "selection_bucket": "Top-Confidence True Positive",
+    "document_no": "220170260023",
+    "precursor_prob": 0.9992,
+    "raw_prob": 0.9966,
+    "actual_label": 1,
+    "degree_injury_cd": "02",
+    "degree_injury": "PERM TOT OR PERM PRTL DISABLTY",
+    "detected_hazards": [],
+    "narrative": "Employee was assisting in the process of installing waterline when the accident occurred. EE had left hand inside the waterline in an attempt to align it when another employee pushed the waterline inadvertently smashing left pinky finger between the waterline and the rib, causing the tip of the finger to be removed."
+  },
+  {
+    "example_id": 2,
+    "selection_bucket": "Top-Confidence True Positive",
+    "document_no": "220173390025",
+    "precursor_prob": 0.9991,
+    "raw_prob": 1.0,
+    "actual_label": 1,
+    "degree_injury_cd": "02",
+    "degree_injury": "PERM TOT OR PERM PRTL DISABLTY",
+    "detected_hazards": [],
+    "narrative": "Inadvertent movement of load crushing contractors fingers in wire rope rigging resulting in the amputation of pinky finger."
+  },
+  {
+    "example_id": 3,
+    "selection_bucket": "Top-Confidence True Positive",
+    "document_no": "220003620014",
+    "precursor_prob": 0.9982,
+    "raw_prob": 0.9903,
+    "actual_label": 1,
+    "degree_injury_cd": "02",
+    "degree_injury": "PERM TOT OR PERM PRTL DISABLTY",
+    "detected_hazards": [],
+    "narrative": "EMPLOYEE LOST RIGHT MIDDLE FINGER TIP WHEN HIS GLOVED HAND CAME IN CONTACT WITH AN OPERATING ROTARY AIRLOCK FEEDER. HE WAS ATTEMPTING TO CLEAN A CLAY POWDER BLOCKAGE AT A CLEAN OUT PORT."
+  },
+  {
+    "example_id": 4,
+    "selection_bucket": "Top-Confidence True Positive",
+    "document_no": "220092230019",
+    "precursor_prob": 0.9963,
+    "raw_prob": 0.9859,
+    "actual_label": 1,
+    "degree_injury_cd": "02",
+    "degree_injury": "PERM TOT OR PERM PRTL DISABLTY",
+    "detected_hazards": [
+      "Caught-In / Machinery & Pinch",
+      "Electrical & Arc Energy"
+    ],
+    "narrative": "Employee was helping direct a motor which was being lifted by a 2/1 directional pulley rigging. Employee had left hand on stationery cable & right hand reaching for motor, when left pinky finger went into traveling pulley, removing tip of finger just below nail."
+  },
+  {
+    "example_id": 5,
+    "selection_bucket": "Borderline Threshold Flag",
+    "document_no": "220071520003",
+    "precursor_prob": 0.1473,
+    "raw_prob": 0.0905,
+    "actual_label": 0,
+    "degree_injury_cd": "03",
+    "degree_injury": "DAYS AWAY FROM WORK ONLY",
+    "detected_hazards": [
+      "Struck-By / Falling Object"
+    ],
+    "narrative": "EE was attempting to change a broken dog-bone on the longwall, when a peice of rock fell on top of shield # 128 and stuck EE in the back. EE went on lost time on 5/29/2007."
+  },
+  {
+    "example_id": 6,
+    "selection_bucket": "Borderline Threshold Flag",
+    "document_no": "220252120004",
+    "precursor_prob": 0.1474,
+    "raw_prob": 0.1493,
+    "actual_label": 0,
+    "degree_injury_cd": "03",
+    "degree_injury": "DAYS AWAY FROM WORK ONLY",
+    "detected_hazards": [],
+    "narrative": "Worker was positioning 10-inch plastic pipe into a 412 Fusion machine to be fused to another piece of pipe. On doing so, EE pinched EE's left pinky finger between the pipe causing a fracture to EE's knuckle."
+  },
+  {
+    "example_id": 7,
+    "selection_bucket": "Borderline Threshold Flag",
+    "document_no": "220130080017",
+    "precursor_prob": 0.1474,
+    "raw_prob": 0.0711,
+    "actual_label": 0,
+    "degree_injury_cd": "06",
+    "degree_injury": "NO DYS AWY FRM WRK,NO RSTR ACT",
+    "detected_hazards": [
+      "Fall From Height"
+    ],
+    "narrative": "Employees was removing loose finger from the raise. The finger had dust on it and slipped out of his hand mashing left middle finger. This area is a limited space area and does not provide a means of utilizing additional hoisting equipment, meaning the process of this repair requires manual handling."
+  },
+  {
+    "example_id": 8,
+    "selection_bucket": "High-Confidence False Positive / Uninjured Near-Miss",
+    "document_no": "220090260064",
+    "precursor_prob": 0.9108,
+    "raw_prob": 0.7577,
+    "actual_label": 0,
+    "degree_injury_cd": "00",
+    "degree_injury": "ACCIDENT ONLY",
+    "detected_hazards": [],
+    "narrative": "A blasting accident occurred when the 2500 Hitachi shovel contacted an undented primer in an area that had been shot. This accident resulted in no injury to anyone."
+  },
+  {
+    "example_id": 9,
+    "selection_bucket": "High-Confidence False Positive / Uninjured Near-Miss",
+    "document_no": "220041490019",
+    "precursor_prob": 0.9048,
+    "raw_prob": 0.891,
+    "actual_label": 0,
+    "degree_injury_cd": "00",
+    "degree_injury": "ACCIDENT ONLY",
+    "detected_hazards": [],
+    "narrative": "UNKNOWN, CHANGED MULTIPLE PARTS."
+  },
+  {
+    "example_id": 10,
+    "selection_bucket": "High-Confidence False Positive / Uninjured Near-Miss",
+    "document_no": "220000210027",
+    "precursor_prob": 0.8915,
+    "raw_prob": 0.0995,
+    "actual_label": 0,
+    "degree_injury_cd": "00",
+    "degree_injury": "ACCIDENT ONLY",
+    "detected_hazards": [
+      "Fire / Explosion / Gas"
+    ],
+    "narrative": "FLARE UP AND OR IGNITION OF METHANE GAS IN THE FACE OF O-ENTRY. POSSIBLE CAUSED WHEN THE MINER OPERATOR WAS TRIMMING BOTTOM ROCK."
+  }
+]

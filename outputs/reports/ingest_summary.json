@@ -1,0 +1,88 @@
+{
+  "source_url": "https://arlweb.msha.gov/OpenGovernmentData/DataSets/Accidents.zip",
+  "raw_records": 276013,
+  "after_valid_filter": 274473,
+  "after_deduplication": 272887,
+  "final_records": 272887,
+  "duplicates_removed": 1586,
+  "sif_positive_count": 3623,
+  "non_sif_count": 269264,
+  "sif_prevalence": 0.013277,
+  "code_00_no_injury_kept": 30484,
+  "splits": {
+    "train": {
+      "rows": 191020,
+      "sif_count": 2536
+    },
+    "val": {
+      "rows": 40933,
+      "sif_count": 543
+    },
+    "test": {
+      "rows": 40934,
+      "sif_count": 544
+    }
+  },
+  "degree_injury_breakdown": [
+    {
+      "DEGREE_INJURY_CD": "03",
+      "DEGREE_INJURY": "DAYS AWAY FROM WORK ONLY",
+      "count": 89307
+    },
+    {
+      "DEGREE_INJURY_CD": "06",
+      "DEGREE_INJURY": "NO DYS AWY FRM WRK,NO RSTR ACT",
+      "count": 71910
+    },
+    {
+      "DEGREE_INJURY_CD": "05",
+      "DEGREE_INJURY": "DAYS RESTRICTED ACTIVITY ONLY",
+      "count": 43734
+    },
+    {
+      "DEGREE_INJURY_CD": "00",
+      "DEGREE_INJURY": "ACCIDENT ONLY",
+      "count": 30657
+    },
+    {
+      "DEGREE_INJURY_CD": "04",
+      "DEGREE_INJURY": "DYS AWY FRM WRK & RESTRCTD ACT",
+      "count": 20902
+    },
+    {
+      "DEGREE_INJURY_CD": "07",
+      "DEGREE_INJURY": "OCCUPATNAL ILLNESS NOT DEG 1-6",
+      "count": 10649
+    },
+    {
+      "DEGREE_INJURY_CD": "02",
+      "DEGREE_INJURY": "PERM TOT OR PERM PRTL DISABLTY",
+      "count": 2491
+    },
+    {
+      "DEGREE_INJURY_CD": "10",
+      "DEGREE_INJURY": "ALL OTHER CASES (INCL 1ST AID)",
+      "count": 2096
+    },
+    {
+      "DEGREE_INJURY_CD": "08",
+      "DEGREE_INJURY": "INJURIES DUE TO NATURAL CAUSES",
+      "count": 1558
+    },
+    {
+      "DEGREE_INJURY_CD": "01",
+      "DEGREE_INJURY": "FATALITY",
+      "count": 1223
+    },
+    {
+      "DEGREE_INJURY_CD": "?",
+      "DEGREE_INJURY": "NO VALUE FOUND",
+      "count": 910
+    },
+    {
+      "DEGREE_INJURY_CD": "09",
+      "DEGREE_INJURY": "INJURIES INVOLVNG NONEMPLOYEES",
+      "count": 576
+    }
+  ]
+}

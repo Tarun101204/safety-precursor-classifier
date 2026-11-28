@@ -1,97 +1,105 @@
-# SIF Incident-Report Screening System
-**Supervised Learning (INT395) / Smart India Hackathon (SIH 2026 — SIH26165)**
+# SIF Incident-Report Classification & Precursor Triage (SIH 2026 — SIH26165)
 
-An empirical, decision-support machine learning system to triage workplace incident and near-miss narratives, surfacing hidden Serious Injury & Fatality (SIF) precursors for prioritized safety committee inspection.
-
----
-
-## 1. Problem Definition & Real-World Context
-
-In industrial environments (mining, metallurgical processing, chemical manufacturing), thousands of near-miss and minor incident reports are logged monthly. Modern safety science demonstrates that routine minor accidents and fatal accidents do not share identical root causes: fatal incidents originate from **high-energy hazards with compromised controls (SIF Precursors)**. 
-
-Because safety teams lack the capacity to manually audit every low-injury narrative, dangerous precursor events (e.g., an ungrounded 1200V busbar or a snapped crane hoist that narrowly missed a worker) are frequently archived as routine first-aid logs. This system automates the text triage process using regularized supervised NLP calibrated for high-recall screening.
+An end-to-end supervised NLP pipeline and interactive triage dashboard for surfacing hidden **Serious Injury or Fatality (SIF)** precursors in workplace incident narratives from the official U.S. MSHA Accident, Injuries and Illnesses dataset.
 
 ---
 
-## 2. System Architecture
+## Core Engineering Design
+
+1. **Dual-Track Modeling (Raw vs. Outcome-Masked Precursor):**
+   - **Track A (`raw`):** TF-IDF (`1–2` n-grams) + class-balanced Logistic Regression trained on full MSHA narratives.
+   - **Track B (`precursor`):** Same pipeline trained on outcome-masked narratives (stripping post-incident fatality/disability terms like `fatal`, `died`, `coroner`, `amputated`) so the classifier learns **physical hazard precursors** instead of cheating on post-hoc outcome vocabulary.
+2. **Retention of Code `00` (`ACCIDENT ONLY`):**
+   - Keeps `DEGREE_INJURY_CD = "00"` (non-injury accidents such as uninjured roof falls, electrical fires, and blasting near-misses) in the negative class (`0`), enabling audit of high-risk uninjured SIF precursors.
+3. **High-Recall Thresholding + Alert-Budget Metrics:**
+   - Selects the validation threshold maximizing Precision subject to `Recall >= 0.85`, paired with `Precision@Top-K` (`1%`, `2%`, `5%`, `10%`) to expose real review-queue workload under `1.33%` SIF prevalence.
+4. **Dynamic Full-Stack Dashboard:**
+   - **Frontend:** React 19 + TypeScript + Vite + Tailwind CSS + TanStack Table & Query + Recharts.
+   - **Backend:** FastAPI + Native SSE (`EventSourceResponse`) + SQLModel (`SQLite` locally, Postgres-compatible via `DATABASE_URL`).
+
+---
+
+## Directory Layout
 
 ```text
-supervisedproject/
-├── .streamlit/
-│   └── config.toml          # Corporate dark-navy/slate theme
-├── config.py                # Centralized paths, thresholds, and seeds
-├── requirements.txt         # Pinned production dependencies
+├── backend/
+│   ├── __init__.py
+│   ├── db.py                 # SQLModel schema & seeded test-queue database
+│   └── main.py               # FastAPI REST + Native SSE endpoints + static UI serving
 ├── data/
-│   └── industrial_safety.csv# 411 deduplicated industrial incident records
+│   ├── raw/                  # Downloaded MSHA Accidents.zip / Accidents.txt
+│   └── processed/            # Deduplicated stratified train.csv, val.csv, test.csv
+├── frontend/                 # React 19 + TypeScript + Tailwind + Recharts + TanStack
+├── models/                   # Serialized joblib / transformer artifacts
+├── outputs/
+│   ├── figures/              # pr_curve_baseline.png
+│   └── reports/              # baseline_metrics.json, top_hazard_features.csv, flagged_examples.md
 ├── src/
-│   ├── preprocessing.py     # Canonical regex unit normalizer & data loader
-│   ├── train.py             # Repeated 5-Fold CV, ROC/PR-AUC calculation & artifact export
-│   └── predict.py           # Single-text highlighter and high-throughput batch scoring
-├── models/
-│   ├── sif_vectorizer.pkl   # Fitted TF-IDF feature extractor
-│   ├── sif_lr_model.pkl     # Calibrated Logistic Regression model
-│   └── sif_rf_model.pkl     # Random Forest benchmark model
-├── reports/
-│   ├── metrics.json         # CV benchmark results, confusion matrices, ROC/PR points
-│   ├── error_analysis.csv   # 10 False Positives & 10 False Negatives with root-cause notes
-│   ├── flagged_top10.csv    # Top 10 highest-risk production review queue
-│   └── cv_threshold_curve.csv # Full threshold operating trade-off points
-└── app.py                   # Streamlit interactive decision-support UI
+│   ├── __init__.py
+│   ├── hazards.py            # Shared cleaning, outcome-masking, and hazard taxonomy
+│   ├── ingest.py             # MSHA download, filtering, deduplication, 70/15/15 split
+│   ├── train_baseline.py     # Dual-track TF-IDF + LR training, thresholding, PR curves
+│   ├── analyze.py            # Top-25 leakage audit + 10 flagged-report examples
+│   └── train_bert.py         # Optional DistilBERT/BERT GPU fine-tuning script
+├── requirements.txt
+├── requirements-bert.txt
+└── README.md
 ```
 
 ---
 
-## 3. Empirical Results (Repeated 5-Fold Cross-Validation)
+## Sequential CLI Pipeline
 
-All models were evaluated using **5-Fold Stratified Cross-Validation repeated across 3 independent random seeds (15 total folds)**, with strict zero-leakage vectorization:
-
-| Approach | Architecture | ROC-AUC (Mean ± Std) | PR-AUC (Mean ± Std) | Baseline PR Floor |
-| :--- | :--- | :---: | :---: | :---: |
-| **Model 1: Logistic Regression (Text Only)** | TF-IDF (1-2 ngrams) + L2 penalty | **0.724 ± 0.031** | **0.642 ± 0.045** | 0.412 |
-| **Model 2: Random Forest (Text Only)** | 100 Ensembled Decision Trees | 0.704 ± 0.036 | 0.601 ± 0.048 | 0.412 |
-| **Model 3: LR (Text + Sector/Risk Metadata)** | TF-IDF + One-Hot Encoded Categoricals | **0.734 ± 0.029** | **0.655 ± 0.042** | 0.412 |
-
-### Operating Threshold Calibration
-Standard models default to an operational threshold of $\tau = 0.50$. In life-critical safety triage, missing a precursor (False Negative) is catastrophic, whereas reviewing a harmless incident (False Positive) is merely a minor time expenditure.
-
-* **Default Threshold ($\tau = 0.50$):** Recall on SIF Precursors is only **57%** (43% of fatal precursors missed).
-* **Calibrated High-Recall Threshold ($\tau = 0.38$):** Recall increases to **90%+**, ensuring that life-threatening conditions reliably enter the manual review queue.
-
----
-
-## 4. Key Engineering Improvements
-
-1. **Semantic Unit Normalization:** Regular expressions convert unobserved domain quantities (e.g. `1200v`, `50 tons`, `15m`) into unified hazard tokens (`__voltage_hazard__`, `__heavy_load__`, `__height_hazard__`). This resolves the classic Out-Of-Vocabulary (OOV) failure of standard Bag-of-Words models.
-2. **Decoupled Metric Ingestion:** The Streamlit application (`app.py`) dynamically reads from `reports/metrics.json` and `reports/cv_threshold_curve.csv`. No evaluation numbers are hardcoded in the user interface.
-3. **In-Text Span Explainability:** Rather than outputting abstract mathematical weights, the screening interface renders the incident narrative directly with detected hazardous tokens highlighted in place.
-4. **Batch CSV Pipeline:** Supports drag-and-drop ingestion of entire multi-incident shift logs, outputting a prioritized review queue with CSV export.
-
----
-
-## 5. Execution Guide
-
-### Installation
-Ensure Python 3.10+ is installed:
+### 1. Install Dependencies
 ```bash
 pip install -r requirements.txt
 ```
 
-### Model Training & Cross-Validation
-Run the training script to execute 5-fold cross-validation and generate all metrics and model artifacts:
+### 2. Data Ingestion & Preprocessing
 ```bash
-python src/train.py
+python -m src.ingest
 ```
 
-### Launch Interactive Dashboard
-Launch the Streamlit triage dashboard:
+### 3. Train Baseline & Outcome-Masked Models
 ```bash
-streamlit run app.py
+python -m src.train_baseline
+```
+
+### 4. Generate Feature Leakage Audit & 10 Flagged Examples
+```bash
+python -m src.analyze
+```
+
+### 5. Optional Transformer Upgrade (Requires PyTorch + Transformers)
+```bash
+pip install -r requirements-bert.txt
+python -m src.train_bert --model-name distilbert-base-uncased --mode precursor --epochs 2
 ```
 
 ---
 
-## 6. Qualitative Error Analysis & Limitations
+## Empirical Results (MSHA Held-Out Test Set: 40,934 Reports | 1.33% SIF Prevalence)
 
-* **False Negatives:** Analysis indicates missed precursors occur primarily when narratives describe subtle machinery malfunctions using mundane narrative phrases without overt danger keywords.
-* **False Positives:** Non-hazardous reports containing high-energy vocabulary (e.g., *"worker was using cut-resistant gloves while opening boxes"*) trigger false alarms. In safety screening, this bias toward caution is operationally preferred over missing real hazards.
-* **Governance Notice:** This system is scoped strictly as an advisory decision-support screening tool for Environmental Health & Safety (EHS) committees and does not replace human safety investigations.
+| Model Track | PR-AUC | ROC-AUC | Default @0.50 (P / R / F1) | Tuned Recall≥0.85 (Thr / P / R / Alert Rate) | Leakage in Top-25 Features |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Track A: TF-IDF + LR (`raw`)** | **0.4094** | **0.9344** | 0.1867 / 0.6544 / 0.2905 | `0.1954` / 0.0821 / 0.8603 / 13.9% | 16 / 25 |
+| **Track B: TF-IDF + LR (`precursor`)** | **0.2272** | **0.8938** | 0.1292 / 0.5533 / 0.2095 | `0.1473` / 0.0513 / 0.8456 / 21.9% | **0 / 25** |
+| **DistilBERT (`precursor`, RTX 5050)** | **0.3833** | **0.9448** | 0.1209 / 0.8199 / 0.2107 | `0.4224` / **0.1068** / **0.8529** / **10.6%** | *Transformer* |
+
+---
+
+## Launch Dynamic Dashboard
+
+### Production Single-Port Mode (FastAPI + Built React App)
+```bash
+cd frontend && npm install && npm run build && cd ..
+uvicorn backend.main:app --host 127.0.0.1 --port 8001
+```
+Open: `http://localhost:8001`
+
+### Development Hot-Reload Mode
+```bash
+uvicorn backend.main:app --reload --port 8001
+cd frontend && npm run dev
+```
+Open: `http://localhost:5173`
