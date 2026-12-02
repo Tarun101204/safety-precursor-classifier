@@ -1,0 +1,393 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\definecolor{stagefill}{RGB}{241,245,249}
+\definecolor{stageborder}{RGB}{100,116,139}
+\definecolor{navybox}{RGB}{15,23,42}
+\definecolor{accentblue}{RGB}{30,64,175}
+\definecolor{accentteal}{RGB}{15,118,110}
+\definecolor{accentrose}{RGB}{190,18,60}
+
+\begin{document}
+
+\title{SIF Incident-Report Classification Using Outcome-Masked Transformers}
+
+\author{\IEEEauthorblockN{1\textsuperscript{st} Ayush Dey}
+\IEEEauthorblockA{\textit{Department of Computer Science and Engineering} \\
+\textit{Lovely Professional University, Phagwara}\\
+Punjab, India \\
+deyayush1029@gmail.com}
+\and
+\IEEEauthorblockN{2\textsuperscript{nd} Tarun Kaushik}
+\IEEEauthorblockA{\textit{Department of Computer Science and Engineering} \\
+\textit{Lovely Professional University, Phagwara}\\
+Punjab, India \\
+kaushikt697@email.com}
+}
+
+\maketitle
+
+\begin{abstract}
+Industrial safety organizations archive thousands of workplace incident and near-miss narratives each month, yet only a small fraction involve Serious Injury or Fatality (SIF) precursors requiring urgent committee review. Standard text classifiers trained on post-incident safety logs frequently achieve inflated benchmark scores by exploiting outcome leakage, memorizing post-hoc terms such as fatal, died, or amputated rather than physical hazard mechanisms. In this paper, we formulate SIF precursor screening over 272,887 deduplicated records from the U.S. Mine Safety and Health Administration (MSHA) dataset, where confirmed SIF events (Codes 01 and 02) represent only 1.33 percent of reports. Unlike prior filtering schemes that discard zero-injury records, we retain 30,484 Code 00 (Accident Only) narratives to preserve high-energy near-misses. We evaluate a dual-track benchmark comparing unmasked narratives against outcome-masked narratives that strip explicit fatality, medical-result, and post-incident reporting tokens. On a held-out test set of 40,934 reports, outcome masking eliminates outcome leakage in the top 25 positive linear weights (from 16/25 to 0/25), causing TF-IDF Logistic Regression PR-AUC to drop from 0.4094 to 0.2272. Fine-tuning a class-weighted DistilBERT transformer on outcome-masked text recovers contextual hazard semantics, raising PR-AUC by 68.7 percent to 0.3833 (ROC-AUC 0.9448) and halving the manual review alert rate from 21.9 percent to 10.6 percent while preserving 85.29 percent SIF recall.
+\end{abstract}
+
+\begin{IEEEkeywords}
+serious injury and fatality, workplace safety, precursor detection, class imbalance, outcome leakage, transformers, text classification
+\end{IEEEkeywords}
+
+\section{Introduction}
+Modern occupational safety science establishes that Serious Injuries and Fatalities (SIFs) do not arise from the same causal distribution as routine minor injuries \cite{b1}. Fatal and permanently disabling incidents originate in high-energy hazards combined with missing or compromised controls, such as unbolted mine roofs, energized electrical equipment, or unguarded pinch points. Because safety committees cannot manually audit every daily shift log, severe precursor narratives---including near-misses where no worker happened to be injured---are routinely buried among routine first-aid or minor strain reports.
+
+Applying supervised natural language processing (NLP) to historical safety logs introduces two critical methodological challenges:
+\begin{enumerate}
+    \item \textbf{Severe Class Imbalance:} Across multi-decade industrial repositories such as the U.S. Mine Safety and Health Administration (MSHA) Accident, Injuries and Illnesses dataset \cite{b2}, confirmed SIF events comprise approximately 1.33\% of all logged reports. Under such skew, overall classification accuracy is uninformative because a trivial majority-class predictor attains 98.67\% accuracy while missing every critical incident.
+    \item \textbf{Post-Incident Outcome Leakage:} Safety narratives are authored after an event concludes. Consequently, fatal or disabling records frequently contain explicit outcome descriptors (e.g., ``fatally injured,'' ``pronounced dead,'' ``amputation,'' ``coroner''). Models trained naively on raw text achieve deceptively high precision-recall area under the curve (PR-AUC) by acting as outcome detectors rather than hazard-precursor screeners.
+\end{enumerate}
+
+To address both gaps under the SIH 2026 (SIH26165) problem framework, we construct a reproducible, dual-track NLP screening pipeline and human-in-the-loop triage interface. Our main contributions are:
+\begin{itemize}
+    \item \textbf{Near-Miss Preservation (Code 00 Retention):} Rather than discarding zero-injury accident codes as invalid rows, we retain 30,484 MSHA Code 00 (\textit{Accident Only}) records as part of the negative class, enabling empirical auditing of high-energy uninjured near-misses.
+    \item \textbf{Outcome-Masked Ablation Track:} We introduce a regex-based outcome-masking pipeline (\texttt{src/hazards.py}) that removes post-incident fatality, medical-diagnosis, emergency-response, and investigation tokens, proving a reduction in top-25 feature leakage from 16/25 to 0/25.
+    \item \textbf{Transformer Recovery under Class Imbalance:} We compare TF-IDF + class-balanced Logistic Regression against class-weighted DistilBERT \cite{b3} fine-tuning, showing that contextual sequence modeling cuts the manual review workload in half at a fixed high-recall target ($\text{Recall} \ge 0.85$).
+    \item \textbf{Operational Decision Support:} We pair validation-calibrated high-recall thresholding with Precision@Top-$K$ review budgeting, six-category hazard tagging, and a full-stack FastAPI + SQLModel + React 19 triage dashboard.
+\end{itemize}
+
+\section{Related Work and Problem Formulation}
+Text mining on MSHA and OSHA safety narratives has historically relied on bag-of-words representations, topic modeling, or keyword rules to categorize injury types. While linear models over TF-IDF $n$-grams provide transparent feature weights, they suffer from vocabulary fragmentation and over-rely on unigram outcome indicators. Pretrained transformer encoders such as BERT \cite{b4} and DistilBERT \cite{b3} capture multi-word equipment-interaction semantics (e.g., worker proximity to moving haulage or bypassed lockout devices) without requiring exact lexical overlap.
+
+Under extreme class skew, Saito and Rehmsmeier \cite{b5} demonstrate that Precision-Recall curves and PR-AUC provide a substantially more faithful assessment of minority-class retrieval than ROC-AUC or accuracy (where the chance PR-AUC baseline equals the 1.33\% positive prevalence). Furthermore, because missing a true SIF precursor carries severe human cost whereas reviewing a false positive incurs only manual inspection time, threshold selection must prioritize recall and operational alert budgets rather than default 0.50 probability cutoffs \cite{b6}.
+
+\section{Dataset and Preprocessing Pipeline}
+
+\subsection{MSHA Ingestion and Code 00 Retention}
+We ingest the complete public MSHA \texttt{Accidents.txt} archive \cite{b2} (\texttt{src/ingest.py}), containing 276,013 pipe-delimited records. Each record includes a unique \texttt{DOCUMENT\_NO}, free-text \texttt{NARRATIVE}, and standardized injury severity classification (\texttt{DEGREE\_INJURY\_CD} and \texttt{DEGREE\_INJURY}). Records with missing or invalid severity codes (``?'') or narratives shorter than 20 characters are removed, yielding 274,473 valid reports. Exact duplicate normalized narratives (1,586 boilerplate records) are removed to prevent train-test memorization, leaving 272,887 unique narratives.
+
+\begin{table*}[htbp]
+\caption{MSHA Dataset Composition and Stratified 70/15/15 Splits}
+\begin{center}
+\begin{tabular}{|l|r|r|l|}
+\hline
+\textbf{Dataset Stage / Split} & \textbf{Total Records} & \textbf{SIF Positives (\%)} & \textbf{Notes / Pipeline Role} \\
+\hline
+Raw MSHA Archive (\texttt{Accidents.txt}) & 276,013 & --- & Pipe-delimited ($|$), \texttt{latin-1} encoding \\
+Valid Code \& Length ($\ge 20$ chars) & 274,473 & --- & Drops missing/\texttt{?} codes and short narratives \\
+Deduplicated Final Corpus & 272,887 & 3,623 (1.33\%) & Removes 1,586 exact normalized duplicates \\
+\hline
+Code 00 (\textit{Accident Only}, Non-SIF) & 30,484 & 0 (0.00\%) & Explicitly retained in $y=0$ for near-miss auditing \\
+Codes 01 \& 02 (Fatality / Perm. Disab.) & 3,623 & 3,623 (100.00\%) & Mapped to positive SIF class $y=1$ \\
+\hline
+Train Split (70\%) & 191,020 & 2,536 (1.33\%) & Stratified split (\texttt{random\_state}=42) \\
+Validation Split (15\%) & 40,933 & 543 (1.33\%) & Threshold calibration ($\text{Recall} \ge 0.85$) \\
+Test Split (15\%) & 40,934 & 544 (1.33\%) & Held-out evaluation at natural 1.33\% skew \\
+\hline
+\end{tabular}
+\label{tab:dataset}
+\end{center}
+\end{table*}
+
+We map \texttt{DEGREE\_INJURY\_CD} $\in \{\text{01, 02}\}$ (Code 01 Fatality: 1,223 raw; Code 02 Permanent Total or Partial Disability: 2,491 raw) to positive label $y = 1$ (3,623 SIFs, 1.33\%) and all other valid codes---explicitly retaining 30,484 Code 00 (\textit{Accident Only}) records---to $y = 0$ (269,264 Non-SIFs, 98.67\%). The corpus is partitioned via stratified 70/15/15 splitting (\texttt{random\_state}=42) as detailed in Table~\ref{tab:dataset}. Fig.~\ref{fig:pipeline} illustrates the complete end-to-end pipeline.
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.45cm and 0.55cm,
+    box/.style={
+        rectangle, rounded corners=3pt, draw=stageborder, fill=white,
+        align=center, font=\scriptsize, inner sep=5pt, minimum height=1.1cm
+    },
+    darkbox/.style={
+        rectangle, rounded corners=3pt, draw=navybox, fill=navybox, text=white,
+        align=center, font=\scriptsize\bfseries, inner sep=5pt, minimum height=1.1cm
+    },
+    arrow/.style={->, >=Stealth, thick, draw=stageborder},
+    stagebg/.style={
+        rectangle, rounded corners=4pt, draw=stageborder, fill=stagefill, inner sep=6pt
+    }
+]
+% Stage 1 nodes
+\node[box, text width=3.2cm] (s1a) {\textbf{Raw MSHA Archive}\\[2pt]{\tiny \texttt{Accidents.txt} (pipe-delimited)}\\{\tiny 276,013 records}};
+\node[box, text width=3.2cm, right=of s1a] (s1b) {\textbf{Filter \& Deduplicate}\\[2pt]{\tiny Drop `?' / $<20$ chars $\rightarrow$ 274,473}\\{\tiny Drop 1,586 dupes $\rightarrow$ 272,887}};
+\node[box, text width=3.4cm, right=of s1b] (s1c) {\textbf{Labeling + Code 00 Retention}\\[2pt]{\tiny SIF (Codes 01, 02): 3,623 (1.33\%)}\\{\tiny Keep 30,484 Code 00 Near-Misses}};
+\node[box, text width=3.2cm, right=of s1c] (s1d) {\textbf{Stratified 70/15/15 Split}\\[2pt]{\tiny Train: 191,020 $|$ Val: 40,933}\\{\tiny Test: 40,934 (\texttt{seed}=42)}};
+
+\draw[arrow] (s1a) -- (s1b);
+\draw[arrow] (s1b) -- (s1c);
+\draw[arrow] (s1c) -- (s1d);
+
+\node[above=0.12cm of s1b.north east, font=\scriptsize\bfseries, text=navybox] (s1title) {STAGE 1: MSHA DATA INGESTION \& STRATIFIED SPLITTING (\texttt{src/ingest.py})};
+
+% Stage 2 & 3 nodes below
+\node[box, text width=3.2cm, below=1.05cm of s1a] (s2a) {\textbf{Track A: Raw Narrative}\\[2pt]{\tiny Normalized \texttt{NARRATIVE}}\\{\tiny Retains outcome terms (16/25 leak)}};
+\node[box, text width=3.2cm, below=0.55cm of s2a] (s2b) {\textbf{Track B: Outcome-Masked}\\[2pt]{\tiny Regex strips fatal/medical/ICU}\\{\tiny 0/25 outcome leakage (\texttt{hazards.py})}};
+
+\node[box, text width=3.2cm, right=0.6cm of s2a] (s2c) {\textbf{TF-IDF + Balanced LR (Raw)}\\[2pt]{\tiny 1--2 ngrams, 50k feats, $w\approx 74.3$}\\{\tiny PR-AUC: 0.4094 (inflated)}};
+\node[box, text width=3.2cm, right=0.6cm of s2b] (s2d) {\textbf{TF-IDF + Balanced LR (Mask)}\\[2pt]{\tiny PR-AUC: 0.2272 $|$ Alert: 21.9\%}\\{\tiny Exposes true linear drop}};
+\node[darkbox, text width=3.2cm, below=0.35cm of s2d] (s2e) {\textbf{DistilBERT (Precursor)}\\[2pt]{\normalfont\tiny Weighted CE, 50k train, 2 epochs}\\{\normalfont\tiny PR-AUC: \textbf{0.3833 (+68.7\%)}}};
+
+\draw[arrow] (s1d.south) -- ++(0,-0.25) -| (s2a.north);
+\draw[arrow] (s2a) -- node[left, font=\tiny, align=center] {Masking} (s2b);
+\draw[arrow] (s2a) -- (s2c);
+\draw[arrow] (s2b) -- (s2d);
+\draw[arrow] (s2b.south) |- (s2e.west);
+
+\node[box, text width=3.4cm, right=0.7cm of s2c, yshift=-0.15cm] (s3a) {\textbf{Val-Calibrated Threshold}\\[2pt]{\tiny $\tau^* = \arg\max \text{Prec}(\tau)$ s.t. $\text{Rec}\ge 0.85$}\\{\tiny Alert Rate: 21.9\% $\rightarrow$ 10.6\%}};
+\node[box, text width=3.4cm, below=0.5cm of s3a] (s3b) {\textbf{Top-$K$ \& Leakage Audit}\\[2pt]{\tiny Precision@Top-$K$ (1\%, 5\%, 10\%)}\\{\tiny Top-25 weight audit (\texttt{analyze.py})}};
+\node[box, text width=3.1cm, right=0.6cm of s3a, yshift=-0.7cm] (s3c) {\textbf{Operational Triage Dashboard}\\[2pt]{\tiny FastAPI + Native SSE}\\{\tiny SQLModel (SQLite / PG)}\\{\tiny React 19 + Recharts}};
+
+\draw[arrow] (s2c.east) -- ++(0.25,0) |- (s3a.west);
+\draw[arrow] (s2d.east) -- ++(0.25,0) |- (s3a.west);
+\draw[arrow] (s2e.east) -- ++(0.35,0) |- (s3b.west);
+\draw[arrow] (s2d.east) -- ++(0.25,0) |- (s3b.west);
+\draw[arrow] (s3a.east) -- ++(0.2,0) |- (s3c.west);
+\draw[arrow] (s3b.east) -- ++(0.2,0) |- (s3c.west);
+
+\node[above=0.12cm of s2a.north east, xshift=1.4cm, font=\scriptsize\bfseries, text=navybox] {STAGE 2: DUAL-TRACK PRECURSOR ABLATION \& MODELING};
+\node[above=0.12cm of s3a.north east, xshift=0.6cm, font=\scriptsize\bfseries, text=navybox] {STAGE 3: CALIBRATION \& TRIAGE};
+\end{tikzpicture}%
+}
+\caption{End-to-end SIF precursor screening pipeline flowchart: data ingestion (\texttt{src/ingest.py}), dual-track outcome masking (\texttt{src/hazards.py}), linear and transformer training (\texttt{src/train\_baseline.py}, \texttt{src/train\_bert.py}), validation thresholding, leakage auditing (\texttt{src/analyze.py}), and operational triage.}
+\label{fig:pipeline}
+\end{figure*}
+
+\subsection{Outcome-Masked Precursor Track and Triage Architecture}
+To audit whether a classifier learns true physical hazard precursors rather than post-incident outcomes, we define two parallel text representations for every split:
+\begin{itemize}
+    \item \textbf{Track A (Raw Narrative):} Whitespace-normalized original \texttt{NARRATIVE}.
+    \item \textbf{Track B (Outcome-Masked Precursor):} Applies compiled regular-expression substitution (\texttt{src/hazards.py}) to remove explicit fatality tokens (\textit{fatal*, died, death, dead, deceased, kill*, coroner, autopsy, morgue, pronounced, doa, succumbed, expired, passed away, drowned, electrocuted}), disability/medical outcome descriptors (\textit{amputated, amputation, severed, paralyzed, hernia, fingertip, knuckle, partial, groin, abdomen, abdominal, umbilical, stomach, toes, diagnosed}), emergency-response indicators (\textit{airlifted, medevac, hospitalized, ICU, CPR}), and post-event reporting words (\textit{victim, investigation, injur*}).
+\end{itemize}
+In addition, a rule-based physical hazard tagger annotates narratives across six energy-source categories: \textit{Struck-By / Falling Object}, \textit{Caught-In / Machinery \& Pinch}, \textit{Mobile Equipment \& Haulage}, \textit{Electrical \& Arc Energy}, \textit{Fall From Height}, and \textit{Fire / Explosion / Gas}. These outputs feed the FastAPI + SQLModel + React 19 triage dashboard shown in Fig.~\ref{fig:arch}.
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.38cm and 0.35cm,
+    box/.style={
+        rectangle, rounded corners=3pt, draw=stageborder, fill=white,
+        align=center, font=\scriptsize, inner sep=4pt
+    },
+    darkbox/.style={
+        rectangle, rounded corners=3pt, draw=navybox, fill=navybox, text=white,
+        align=center, font=\scriptsize\bfseries, inner sep=5pt
+    },
+    panel/.style={
+        rectangle, rounded corners=4pt, draw=stageborder, fill=stagefill, inner sep=8pt
+    },
+    arrow/.style={->, >=Stealth, thick, draw=stageborder}
+]
+% Panel A (Left)
+\node[font=\scriptsize\bfseries, text=navybox] (pa_title) {A. Outcome-Masking \& Hazard Taxonomy (\texttt{src/hazards.py})};
+\node[box, text width=7.2cm, below=0.25cm of pa_title] (pa_raw) {\textbf{Raw Incident Narrative (Post-Event Leakage)}\\{\tiny ``Worker crushed by unbolted roof fall... airlifted, pronounced fatal.''}};
+
+\node[box, text width=1.55cm, draw=accentrose, below=0.45cm of pa_raw, xshift=-2.7cm] (pa_f) {\textbf{Fatality}\\{\tiny \textit{fatal*, died, coroner, doa}}};
+\node[box, text width=1.65cm, draw=accentrose, right=0.22cm of pa_f] (pa_d) {\textbf{Disability}\\{\tiny \textit{amputated, severed, hernia}}};
+\node[box, text width=1.6cm, draw=accentrose, right=0.22cm of pa_d] (pa_r) {\textbf{Response}\\{\tiny \textit{airlifted, ICU, medevac, cpr}}};
+\node[box, text width=1.55cm, draw=accentrose, right=0.22cm of pa_r] (pa_p) {\textbf{Reporting}\\{\tiny \textit{victim, injur*, investigation}}};
+
+\node[box, text width=7.2cm, draw=accentteal, below=0.45cm of pa_d, xshift=0.9cm] (pa_mask) {\textbf{Masked Narrative + 6 Physical Hazard Energy Tags}\\{\tiny Retains: \textit{crushed, entangled, pinning, explosion, engulfed, highwall} (0/25 Leak)}};
+\node[box, text width=7.2cm, below=0.32cm of pa_mask] (pa_tax) {\textbf{Six Energy-Source Hazard Categories}\\{\tiny Struck-By $|$ Caught-In/Pinch $|$ Mobile Equip/Haulage $|$ Electrical/Arc $|$ Fall Height $|$ Fire/Explosion}};
+
+\draw[arrow] (pa_raw.south) -- ++(0,-0.18) -| (pa_f.north);
+\draw[arrow] (pa_raw.south) -- ++(0,-0.18) -| (pa_d.north);
+\draw[arrow] (pa_raw.south) -- ++(0,-0.18) -| (pa_r.north);
+\draw[arrow] (pa_raw.south) -- ++(0,-0.18) -| (pa_p.north);
+\draw[arrow] (pa_f.south) -- ++(0,-0.15) -| (pa_mask.north);
+\draw[arrow] (pa_d.south) -- ++(0,-0.15) -| (pa_mask.north);
+\draw[arrow] (pa_r.south) -- ++(0,-0.15) -| (pa_mask.north);
+\draw[arrow] (pa_p.south) -- ++(0,-0.15) -| (pa_mask.north);
+\draw[arrow] (pa_mask) -- (pa_tax);
+
+% Panel B (Right)
+\node[font=\scriptsize\bfseries, text=navybox, right=1.8cm of pa_title, xshift=2.2cm] (pb_title) {B. Operational Triage Architecture (\texttt{backend/} \& \texttt{frontend/})};
+\node[box, text width=3.3cm, below=0.25cm of pb_title, xshift=-1.9cm] (pb_mod) {\textbf{Model \& Report Artifacts}\\{\tiny \texttt{models/} (DistilBERT + LR)}\\{\tiny \texttt{outputs/reports/} (metrics, flags)}};
+\node[box, text width=3.3cm, right=0.35cm of pb_mod] (pb_db) {\textbf{Database Layer (\texttt{db.py})}\\{\tiny SQLModel ORM}\\{\tiny SQLite (local) / PostgreSQL}};
+\node[darkbox, text width=7.1cm, below=0.55cm of pb_mod, xshift=1.85cm] (pb_api) {\textbf{FastAPI Backend Service (\texttt{backend/main.py})}\\[2pt]{\normalfont\tiny REST Endpoints + Native SSE (\texttt{EventSourceResponse}) $|$ Port 8001}\\{\normalfont\tiny Real-time scoring, Top-$K$ queue filtering \& Code 00 near-miss auditing}};
+\node[box, text width=7.1cm, draw=accentblue, below=0.55cm of pb_api] (pb_ui) {\textbf{Interactive Safety Committee Dashboard (\texttt{frontend/})}\\[2pt]{\tiny React 19 + TypeScript + Vite + Tailwind CSS}\\{\tiny TanStack Table \& Query (Review Queue) $|$ Recharts (PR/Top-$K$ Analytics)}\\{\tiny Committee Triage: Inspect High-Risk Precursors \& Code 00 Near-Misses}};
+
+\draw[arrow] (pb_mod.south) -- ++(0,-0.2) -| (pb_api.north);
+\draw[arrow] (pb_db.south) -- ++(0,-0.2) -| (pb_api.north);
+\draw[arrow] (pb_api) -- node[right, font=\tiny\bfseries] {REST + SSE} (pb_ui);
+\end{tikzpicture}%
+}
+\caption{(a) Outcome-masking ablation mechanism and six-category physical hazard taxonomy (\texttt{src/hazards.py}); (b) Full-stack operational triage system architecture (\texttt{backend/} and \texttt{frontend/}).}
+\label{fig:arch}
+\end{figure*}
+
+\section{Methodology}
+
+\subsection{TF-IDF and Cost-Sensitive Linear Baseline}
+For both Track A and Track B, we construct a scikit-learn pipeline \cite{b7} (\texttt{src/train\_baseline.py}) combining a unigram-bigram TF-IDF vectorizer (\texttt{max\_features}=50,000, \texttt{min\_df}=3, sublinear term-frequency scaling, English stop-word removal) with L2-regularized Logistic Regression (\texttt{max\_iter}=1,000, \texttt{random\_state}=42). Class imbalance is handled via inverse-frequency class weighting (\texttt{class\_weight="balanced"}), penalizing minority-class errors by weight $w_1 / w_0 = N_{\text{neg}} / N_{\text{pos}} \approx 74.3$.
+
+\subsection{Class-Weighted DistilBERT Transformer}
+To test whether contextual embeddings recover precursor signal lost when outcome terms are masked, we fine-tune \texttt{distilbert-base-uncased} \cite{b3} (\texttt{src/train\_bert.py}) on Track B (\texttt{NARRATIVE\_MASKED}). To keep GPU training tractable on consumer hardware (NVIDIA GeForce RTX 5050 Laptop GPU, 8~GB VRAM), we retain all 2,536 SIF positives in the training split and sample 47,464 negatives (50,000 total training examples) while evaluating on the full unmodified 40,933 validation and 40,934 test splits at natural 1.33\% prevalence. Training optimizes weighted cross-entropy loss:
+\begin{equation}
+\mathcal{L}_{\text{wCE}} = -\sum_{i=1}^{B} w_{y_i} \log P_\theta(y_i \mid x_i), \quad w_0 = 1.0,\; w_1 = \frac{N_{\text{neg}}}{N_{\text{pos}}}
+\label{eq:wce}
+\end{equation}
+using AdamW ($\text{lr}=2\times 10^{-5}$, weight decay $0.01$), dynamic batch padding (\texttt{max\_len}=192, batch size 64), and automatic mixed precision (FP16) for 2 epochs ($\sim 195.7$~s).
+
+\subsection{High-Recall Thresholding and Alert Budgeting}
+Rather than relying on the default cutoff $\tau = 0.50$, we compute the Precision-Recall curve on the validation split and select the operating threshold $\tau^*$ maximizing precision subject to a minimum recall floor:
+\begin{equation}
+\tau^* = \arg\max_{\tau} \text{Precision}_{\text{val}}(\tau) \quad \text{s.t.} \quad \text{Recall}_{\text{val}}(\tau) \ge 0.85.
+\label{eq:thresh}
+\end{equation}
+To measure staffing feasibility, we also evaluate Precision@Top-$K$ and Recall@Top-$K$ for fixed manual review budgets of 1\%, 5\%, and 10\% of incoming test reports.
+
+\section{Experimental Results and Discussion}
+
+\subsection{Quantitative Comparison Across Models}
+Table~\ref{tab:results} and Fig.~\ref{fig:results}(a) summarize held-out performance across all 40,934 test narratives ($544$ SIF positives, baseline random PR-AUC $= 0.0133$). Three empirical findings stand out:
+\begin{enumerate}
+    \item \textbf{Outcome Leakage Inflation:} Track A TF-IDF achieves a PR-AUC of 0.4094, but auditing its top 25 positive coefficients reveals that 16 of 25 terms are outcome or injury-result words (\textit{amputated}: $+18.80$, \textit{amputation}: $+17.91$, \textit{hernia}: $+16.69$, \textit{fatal}: $+14.03$, \textit{death}: $+11.28$). When those cues are masked in Track B, leakage drops to 0/25 and TF-IDF PR-AUC drops sharply to 0.2272.
+    \item \textbf{Transformer Context Recovery:} Fine-tuning DistilBERT purely on outcome-masked narratives raises PR-AUC from 0.2272 to 0.3833 (+68.7\% relative improvement) and reaches a ROC-AUC of 0.9448, exceeding even the unmasked linear model.
+    \item \textbf{Review Queue Reduction:} At approximately 85\% recall, TF-IDF Precursor must flag 21.9\% of all incoming reports (8,514 false positives vs. 460 true positives). DistilBERT doubles precision from 5.13\% to 10.68\% and cuts the manual review alert rate in half to 10.6\% (3,882 false positives vs. 464 true positives).
+\end{enumerate}
+
+\begin{table*}[htbp]
+\caption{Held-Out Test Set Performance (40,934 Reports, 1.33\% SIF Prevalence)}
+\begin{center}
+\scriptsize
+\begin{tabular}{|l|c|c|p{2.35cm}|p{2.55cm}|c|p{2.75cm}|}
+\hline
+\textbf{Model \& Track} & \textbf{PR-AUC} & \textbf{ROC-AUC} & \textbf{Default @0.50 (P / R / F1 / Alert)} & \textbf{Tuned Recall $\ge 0.85$ ($\tau^*$ / P / R / F1 / Alert)} & \textbf{Top-25 Leak} & \textbf{Confusion Matrix @Tuned} \\
+\hline
+TF-IDF + LR (Raw) & 0.4094 & 0.9344 & 0.1867 / 0.6544 / 0.2905 / 4.7\% & 0.1954 / 0.0821 / 0.8603 / 0.1500 / 13.9\% & 16 / 25 & TN: 35,160, FP: 5,230; FN: 76, TP: 468 \\
+TF-IDF + LR (Precursor) & 0.2272 & 0.8938 & 0.1292 / 0.5533 / 0.2095 / 5.7\% & 0.1473 / 0.0513 / 0.8456 / 0.0967 / 21.9\% & 0 / 25 & TN: 31,876, FP: 8,514; FN: 84, TP: 460 \\
+\textbf{DistilBERT (Precursor)} & \textbf{0.3833} & \textbf{0.9448} & 0.1209 / 0.8199 / 0.2107 / 9.0\% & \textbf{0.4224 / 0.1068 / 0.8529 / 0.1898 / 10.6\%} & --- & TN: 36,508, FP: 3,882; FN: 80, TP: 464 \\
+\hline
+\end{tabular}
+\label{tab:results}
+\end{center}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\begin{minipage}[t]{0.48\textwidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar,
+    bar width=14pt,
+    width=\textwidth,
+    height=5.2cm,
+    title={\scriptsize\textbf{(a) Held-Out Test Performance (40,934 Reports)}},
+    title style={yshift=0.75cm},
+    ylabel={\scriptsize Score},
+    ymin=0, ymax=1.12,
+    enlarge x limits=0.25,
+    symbolic x coords={Raw, Precursor, DistilBERT},
+    xtick=data,
+    xticklabels={TF-IDF + LR\\(Raw), TF-IDF + LR\\(Precursor), DistilBERT\\(Precursor)},
+    xticklabel style={font=\tiny, align=center},
+    yticklabel style={font=\tiny},
+    legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, font=\tiny, draw=none},
+    nodes near coords,
+    every node near coord/.append style={font=\tiny},
+    ymajorgrids=true,
+    grid style=dashed
+]
+\addplot[fill=accentblue!80] coordinates {(Raw,0.4094) (Precursor,0.2272) (DistilBERT,0.3833)};
+\addplot[fill=navybox!85] coordinates {(Raw,0.9344) (Precursor,0.8938) (DistilBERT,0.9448)};
+\legend{PR-AUC (Chance=0.0133), ROC-AUC}
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.48\textwidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\textwidth,
+    height=5.2cm,
+    title={\scriptsize\textbf{(b) Precursor-Track Review Budget (Top-$K$)}},
+    title style={yshift=0.75cm},
+    ylabel={\scriptsize Percentage (\%)},
+    ymin=0, ymax=100,
+    enlarge x limits=0.15,
+    symbolic x coords={Top1, Top5, Top10},
+    xtick=data,
+    xticklabels={Top 1\%\\(409), Top 5\%\\(2,047), Top 10\%\\(4,093)},
+    xticklabel style={font=\tiny, align=center},
+    yticklabel style={font=\tiny},
+    legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, font=\tiny, draw=none},
+    ymajorgrids=true,
+    grid style=dashed
+]
+\addplot[color=navybox, mark=*, thick, nodes near coords, every node near coord/.append style={font=\tiny, above}] coordinates {(Top1,34.9) (Top5,67.5) (Top10,84.2)};
+\addplot[color=stageborder, mark=square*, dashed, thick, nodes near coords, every node near coord/.append style={font=\tiny, below}] coordinates {(Top1,23.9) (Top5,53.7) (Top10,68.0)};
+\addplot[color=accentrose, mark=triangle*, thick, nodes near coords, every node near coord/.append style={font=\tiny, above}] coordinates {(Top1,46.5) (Top5,17.9) (Top10,11.2)};
+\addplot[color=accentteal, mark=diamond*, dotted, thick] coordinates {(Top1,31.8) (Top5,14.3) (Top10,9.0)};
+\legend{DistilBERT Recall@K, TF-IDF Recall@K, DistilBERT Precision@K, TF-IDF Precision@K}
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\caption{(a) Held-out PR-AUC and ROC-AUC across Raw and Outcome-Masked tracks; (b) Precursor-track Recall@Top-$K$ and Precision@Top-$K$ across 1\%, 5\%, and 10\% review budgets.}
+\label{fig:results}
+\end{figure*}
+
+\subsection{Alert-Budget Trade-Offs (Precision@Top-$K$)}
+Even with high-recall tuning, flagging 10.6\%--21.9\% of industrial logs can exceed daily safety-committee bandwidth. Table~\ref{tab:topk} and Fig.~\ref{fig:results}(b) evaluate fixed review budgets on the test set. Under a strict Top-1\% triage budget (409 reports), DistilBERT achieves 46.45\% precision (a 34.9$\times$ lift over the 1.33\% base rate) and captures 34.93\% of all SIFs (190 caught); under a Top-5\% budget (2,047 reports), DistilBERT catches 67.46\% of all SIFs (367 of 544); and under a Top-10\% budget (4,093 reports), it captures 84.19\% (458 of 544).
+
+\begin{table}[htbp]
+\caption{Precursor-Track Review-Budget Evaluation (Precision@Top-$K$ and Recall@Top-$K$)}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Model} & \textbf{Budget} & \textbf{Prec.@$K$} & \textbf{Recall@$K$ (Caught)} \\
+\hline
+TF-IDF + LR & Top 1\% (409) & 31.78\% & 23.90\% (130) \\
+TF-IDF + LR & Top 5\% (2,047) & 14.26\% & 53.68\% (292) \\
+TF-IDF + LR & Top 10\% (4,093) & 9.04\% & 68.01\% (370) \\
+\hline
+\textbf{DistilBERT} & \textbf{Top 1\% (409)} & \textbf{46.45\%} & \textbf{34.93\% (190)} \\
+\textbf{DistilBERT} & \textbf{Top 5\% (2,047)} & \textbf{17.93\%} & \textbf{67.46\% (367)} \\
+\textbf{DistilBERT} & \textbf{Top 10\% (4,093)} & \textbf{11.19\%} & \textbf{84.19\% (458)} \\
+\hline
+\end{tabular}%
+}
+\label{tab:topk}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Error Analysis and Code 00 Near-Misses}
+Inspecting the top 25 features of Track B (\texttt{src/analyze.py}) confirms the model shifts toward genuine physical energy mechanisms (\textit{crushed}: $+7.80$, \textit{entangled}: $+6.99$, \textit{pinning}: $+6.91$, \textit{explosion}: $+6.52$, \textit{engulfed}: $+6.01$, \textit{highwall}: $+5.84$). Auditing 10 held-out flagged reports highlights two operationally important patterns:
+\begin{itemize}
+    \item \textbf{True Positives Caught via Precursor Mechanics:} Narratives describing unisolated rotary airlock cleanout contact (\texttt{220003620014}), suspended loads shifting in wire-rope rigging (\texttt{220173390025}), or workers aligning pressurized waterlines (\texttt{220170260023}) score above 0.99 without outcome terms.
+    \item \textbf{Uninjured Code 00 Near-Misses Flagged as High-Risk:} High-confidence ``false positives'' in Code 00 frequently represent genuine life-threatening precursors saved only by luck, such as Document \texttt{220090260064} (a 2500 Hitachi shovel contacting an undented blasting primer with zero injuries, precursor score 0.9323) and Document \texttt{220113000027} (an electrical fire in a mill motor control center with zero injuries, precursor score 0.8870).
+\end{itemize}
+
+\section{Limitations and Future Work}
+Several limitations remain for future investigation. First, because \texttt{class\_weight="balanced"} and training negative subsampling shift predicted probabilities upward, future iterations should apply post-hoc Platt or isotonic calibration when exact probabilistic risk estimates are required. Second, MSHA Code 02 includes permanent partial distal finger-tip injuries alongside life-altering trauma, introducing residual anatomical-term signals (\textit{tip}, \textit{fingers}) into linear weights. Third, validating generalization across temporal splits (training on historical years and testing on recent years) will further quantify robustness against regulatory reporting drift.
+
+\section{Conclusion}
+We presented an end-to-end supervised NLP system for SIF precursor screening across 272,887 MSHA workplace incident narratives. By retaining 30,484 Code 00 near-miss accidents and introducing an outcome-masked evaluation track, we exposed substantial post-incident leakage in standard TF-IDF baselines (16/25 top weights) and demonstrated that fine-tuning DistilBERT on masked narratives recovers contextual hazard semantics (0.3833 PR-AUC, 0.9448 ROC-AUC) while halving manual review volume at high recall (21.9\% to 10.6\%). Coupled with a FastAPI, SQLModel, and React 19 triage dashboard, the pipeline provides safety teams with a practical, transparent decision-support workflow for prioritizing life-critical inspections.
+
+\begin{thebibliography}{00}
+\bibitem{b1} T. R. Krause and K. J. Murray, ``Preventing serious injuries and fatalities: A new paradigm for safety leadership,'' \textit{Professional Safety}, vol. 57, no. 5, pp. 42--49, 2012.
+\bibitem{b2} U.S. Mine Safety and Health Administration (MSHA), ``Accident, Injuries and Illnesses Open Government Dataset,'' U.S. Department of Labor, 2026. [Online]. Available: https://arlweb.msha.gov/OpenGovernmentData/DataSets/Accidents.zip
+\bibitem{b3} V. Sanh, L. Debut, J. Chaumond, and T. Wolf, ``DistilBERT, a distilled version of BERT: smaller, faster, cheaper and lighter,'' \textit{arXiv preprint arXiv:1910.01108}, 2019.
+\bibitem{b4} J. Devlin, M.-W. Chang, K. Lee, and K. Toutanova, ``BERT: Pre-training of deep bidirectional transformers for language understanding,'' in \textit{Proc. NAACL-HLT}, 2019, pp. 4171--4186.
+\bibitem{b5} T. Saito and M. Rehmsmeier, ``The precision-recall plot is more informative than the ROC plot when evaluating binary classifiers on imbalanced datasets,'' \textit{PLoS ONE}, vol. 10, no. 3, p. e0118432, 2015.
+\bibitem{b6} G. King and L. Zeng, ``Logistic regression in rare events data,'' \textit{Political Analysis}, vol. 9, no. 2, pp. 137--163, 2001.
+\bibitem{b7} F. Pedregosa et al., ``Scikit-learn: Machine learning in Python,'' \textit{Journal of Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
+\end{thebibliography}
+
+\end{document}

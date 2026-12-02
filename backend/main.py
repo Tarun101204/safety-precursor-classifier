@@ -2,6 +2,7 @@ import asyncio
 import csv
 import io
 import json
+import os
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -33,13 +34,19 @@ def load_models() -> Dict[str, Any]:
         MODEL_CACHE["raw"] = joblib.load(MODELS_DIR / "baseline_raw.joblib")
     if "precursor" not in MODEL_CACHE and (MODELS_DIR / "baseline_precursor.joblib").exists():
         MODEL_CACHE["precursor"] = joblib.load(MODELS_DIR / "baseline_precursor.joblib")
-    if "bert" not in MODEL_CACHE and (MODELS_DIR / "bert_precursor").exists():
+    bert_source: Optional[str] = None
+    if (MODELS_DIR / "bert_precursor").exists():
+        bert_source = str(MODELS_DIR / "bert_precursor")
+    elif os.getenv("HF_MODEL_ID", "").strip():
+        bert_source = os.getenv("HF_MODEL_ID", "").strip()
+
+    if "bert" not in MODEL_CACHE and bert_source:
         try:
             import torch
             from transformers import AutoModelForSequenceClassification, AutoTokenizer
             dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-            b_tok = AutoTokenizer.from_pretrained(MODELS_DIR / "bert_precursor")
-            b_mod = AutoModelForSequenceClassification.from_pretrained(MODELS_DIR / "bert_precursor").to(dev)
+            b_tok = AutoTokenizer.from_pretrained(bert_source)
+            b_mod = AutoModelForSequenceClassification.from_pretrained(bert_source).to(dev)
             b_mod.eval()
             MODEL_CACHE["bert"] = (b_tok, b_mod, dev)
         except Exception as e:

@@ -1,3 +1,12 @@
+---
+title: SIF Precursor Screening Command Center
+emoji: 🛡️
+colorFrom: blue
+colorTo: slate
+sdk: docker
+app_port: 7860
+---
+
 # SIF Incident-Report Classification & Precursor Triage (SIH 2026 — SIH26165)
 
 An end-to-end supervised NLP pipeline and interactive triage dashboard for surfacing hidden **Serious Injury or Fatality (SIF)** precursors in workplace incident narratives from the official U.S. MSHA Accident, Injuries and Illnesses dataset.

@@ -11,8 +11,11 @@ data/raw/*.zip
 data/raw/*.txt
 data/raw/*.csv
 data/processed/*.csv
-models/
+models/*
+!models/baseline_raw.joblib
+!models/baseline_precursor.joblib
 backend/*.db
+!backend/triage.db
 frontend/node_modules/
 frontend/dist/
 *.tsbuildinfo
